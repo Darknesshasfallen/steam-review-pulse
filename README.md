@@ -68,6 +68,14 @@ Verified live 2026-12-12 from a datacenter IP with no proxy: 3 pages of `appid=7
 300 unique reviews in 18 languages; `appid=1245620` at `maxReviews=150` returned 150 unique
 reviews over 2 pages with zero retries.
 
+## Scheduled canary (cheap self-check)
+
+Apify Task `srp-daily-task` (schedule `steam-review-pulse-weekly`, Monday 06:00 UTC) runs the
+Actor on `appid 413150` with `maxReviews: 20`, `maxTotalChargeUsd: 0.05`, proxy off. Measured
+cost per weekly run: **$0.036 of PPE + $0.0012 compute**, i.e. about **$0.16/month** — small
+enough to keep the free $5 monthly credit for other Actors. The 20-review cap still exercises
+pagination-free fetch, parsing, analysis, history merge and charging end to end.
+
 ## Rolling history (why repeated runs get better)
 
 Each run merges its day's up/down counts into a named key-value store
