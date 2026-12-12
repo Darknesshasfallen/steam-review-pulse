@@ -1,0 +1,25 @@
+{
+  "actorOutputSchemaVersion": 1,
+  "title": "Steam review intelligence",
+  "description": "One record per review plus a single score/analysis snapshot record per run.",
+  "properties": {
+    "reviews": {
+      "type": "string",
+      "title": "Reviews",
+      "description": "Reviews fetched in this run, one dataset item each (`type: \"review\"`).",
+      "template": "{{links.apiDefaultDatasetUrl}}/items?format=json&view=reviews"
+    },
+    "snapshot": {
+      "type": "string",
+      "title": "Score snapshot",
+      "description": "Aggregate sentiment, playtime breakdown, daily/weekly series, review-bomb and volume flags, plus rolling history stats (`type: \"snapshot\"`).",
+      "template": "{{links.apiDefaultDatasetUrl}}/items?format=json&view=snapshot"
+    },
+    "runSummary": {
+      "type": "string",
+      "title": "Run summary",
+      "description": "Pay-per-event ledger for this run: charged events, local-only events when charges are unavailable, and any charge-cap hits.",
+      "template": "{{links.apiDefaultKeyValueStoreUrl}}/records/OUTPUT"
+    }
+  }
+}
