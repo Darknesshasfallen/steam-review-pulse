@@ -20,6 +20,8 @@ def test_local_mode_records_instead_of_charging():
     s = m.summary()
     assert s["local_only"] == {"review-fetched": 3, "score-snapshot": 1}
     assert s["charged"] == {}
+    assert s["local_only_usd"] == pytest.approx(3 * 0.0008 + 0.02, abs=1e-9)
+    assert s["billable_usd"] == 0.0
     assert s["estimated_cost_usd"] == pytest.approx(3 * 0.0008 + 0.02, abs=1e-9)
 
 

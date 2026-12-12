@@ -1,0 +1,26 @@
+{
+  "pricingInfos": [
+    {
+      "pricingModel": "PAY_PER_EVENT",
+      "pricingPerEvent": {
+        "actorChargeEvents": {
+          "apify-actor-start": {
+            "eventTitle": "Actor start",
+            "eventDescription": "Charged once per run, five seconds of Actor compute included. Covers container startup and Steam handshake.",
+            "eventPriceUsd": 0.00005
+          },
+          "review-fetched": {
+            "eventTitle": "Review fetched",
+            "eventDescription": "Charged once per Steam review returned in the dataset (100 reviews per cursor page).",
+            "eventPriceUsd": 0.0008
+          },
+          "score-snapshot": {
+            "eventTitle": "Score snapshot",
+            "eventDescription": "Charged once per run for the sentiment score, playtime buckets, daily series and review-bomb/volume flags.",
+            "eventPriceUsd": 0.02
+          }
+        }
+      }
+    }
+  ]
+}

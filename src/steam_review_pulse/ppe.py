@@ -86,14 +86,16 @@ class Meter:
 
     # ---------------------------------------------------------------- summary
     def summary(self) -> dict:
-        local_cost = round(
-            sum(EVENT_PRICES_USD[k] * v for k, v in self.local.items()), 6
-        )
+        charged_cost = round(sum(EVENT_PRICES_USD[k] * v for k, v in self.charged.items()), 6)
+        local_cost = round(sum(EVENT_PRICES_USD[k] * v for k, v in self.local.items()), 6)
         return {
             "charged": dict(self.charged),
             "local_only": dict(self.local),
             "failures": self.failures,
             "capped_charges": self.capped,
-            "estimated_cost_usd": local_cost,
+            # billed at the platform (real PPE events) vs events that only existed locally
+            "billable_usd": charged_cost,
+            "local_only_usd": local_cost,
+            "estimated_cost_usd": round(charged_cost + local_cost, 6),
             "prices": dict(EVENT_PRICES_USD),
         }
