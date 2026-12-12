@@ -2,6 +2,10 @@
 # Run the migrated Actor on Apify with no proxy, then poll and report.
 set -uo pipefail
 API="https://api.apify.com/v2"
+# Token lives only on the box (mode 600); never pass it on the command line.
+if [ -z "${APIFY_TOKEN:-}" ] && [ -r "$HOME/.hermes/apify.env" ]; then
+  set -a; . "$HOME/.hermes/apify.env"; set +a
+fi
 TOK="$APIFY_TOKEN"
 ACT="mBCDWOTazyzJgB3fh"
 

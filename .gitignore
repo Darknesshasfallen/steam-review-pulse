@@ -13,3 +13,7 @@ JUDGE_PACKET*.md
 judge_out*.txt
 .smoke_out*/
 .canary_history.jsonl
+
+# local secrets never belong in the repo
+*.env
+apify.env
