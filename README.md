@@ -33,26 +33,40 @@ and `run.json` (PPE accounting for the run).
 
 ## How it reads Steam
 
-Two transports, tried in order (`source: "auto"`):
+Primary transport is Steam's **keyless Web API service**:
+
+```
+https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/
+```
+
+It replaced `store.steampowered.com/appreviews/<appid>?json=1`, which Valve switched off on
+2026-10-22 (it now answers `HTTP 302 -> store.steampowered.com/` with an empty body from a
+datacenter IP *and* from an Apify residential proxy, so no proxy helps).
 
 | source | endpoint | notes |
 | --- | --- | --- |
-| `json` | `store.steampowered.com/appreviews/<appid>?json=1` | Documented feed, cursor pagination, full `author.playtime_forever`. Preferred. |
-| `html` | `steamcommunity.com/app/<appid>/homecontent/?...appHubSubSection=10` | Fallback. Parses thumbs, `N hrs on record`, posted date, review text. |
+| `json` | `api.steampowered.com/IUserReviewsService/GetAppReviews/v1/` | No API key, no proxy. 100 reviews per page, cursor pagination, full review records. Preferred. |
+| `html` | `steamcommunity.com/app/<appid>/homecontent/` | Fallback only, newest ~10 reviews, no pagination. |
 
-**Known network reality (verified 2026-12-12):** `appreviews?json=1` answers
-`HTTP 302 -> https://store.steampowered.com/` with an empty body for every app id, from a
-plain datacenter IP **and from an Apify residential proxy inside a real Actor run**, with or
-without browser headers, cookies (`birthtime`, `wants_mature_content`, `steamCountry`),
-HTTP/2, `filter`/`cursor`/`num_per_page` variants. The store page itself returns 200. The
-Community HTML fallback then serves the **newest page (~10 reviews)**; GET *and* POST with
-`userreviewsoffset`/`p` both return that same page, so pagination is not available to an
-anonymous client.
+**Parameter mapping for the service (old strings fail silently):**
 
-Practical consequence: on this endpoint a single run cannot see history. That is why the
-Actor keeps a **rolling daily ledger** (below) — scheduled runs build the time-series and the
-review-bomb baseline themselves. If Valve re-opens the JSON feed to your egress, `source`
-flips to `json` automatically and pagination works with no code change.
+| purpose | use | never use |
+| --- | --- | --- |
+| app | `appid=730` | `appids[0]=` / `appids=` |
+| ordering | `filter=1` (newest first) | `filter=recent` |
+| languages | `languages[0]=all` (or `languages[0]=english`) | `language=all` — accepted but **ignored**, returns English-only from the last 30 days |
+| purchases | `purchase_type=1` (all) | `purchase_type=all` |
+| page size | `num_per_page=100` (hard cap 100) | — |
+| paging | `cursor=<value from previous response>`, first call `cursor=*` | — |
+
+`filter=1` is newest-first; `filter=2` is Valve's helpful/relevance ordering; `filter=0/3/4`
+return older slices. Field changes vs the old feed: `weighted_vote_score` is a **number**,
+`timestamp_created` replaces `timestamp`, `refunded` is included and `num_games_owned` is no
+longer returned.
+
+Verified live 2026-12-12 from a datacenter IP with no proxy: 3 pages of `appid=730` returned
+300 unique reviews in 18 languages; `appid=1245620` at `maxReviews=150` returned 150 unique
+reviews over 2 pages with zero retries.
 
 ## Rolling history (why repeated runs get better)
 
@@ -70,8 +84,8 @@ and the bomb/volume flags from the whole ledger:
 - Run it on a schedule (Apify scheduler, hourly or daily) and the analysis becomes real
   within days instead of staying a 10-row snapshot.
 
-**If you need history behind a datacenter IP, enable the Apify proxy** (`useApifyProxy: true`
-in `proxyConfiguration`, residential recommended). Every run reports which source it used and,
+The proxy setting exists only as a break-glass switch (`useApifyProxy: true`) and defaults to
+off, so runs cost no proxy units. Every run reports which source it used and,
 when degraded, says so in `data_limitations`.
 
 ## Input
@@ -119,7 +133,7 @@ Real run (2026-12-12, app `413150`, HTML fallback, 10 reviews):
   },
   "daily": [ { "period": "2026-12-12", "total": 10, "up": 10, "down": 0, "pos_ratio": 1.0 } ],
   "source": "html",
-  "data_limitations": ["JSON endpoint blocked from this network; newest reviews only via HTML fallback"]
+  "data_limitations": []
 }
 ```
 
@@ -203,7 +217,7 @@ Outside Apify every charge is a local ledger entry reported in `run.json` / the 
 
 ```bash
 source .venv/bin/activate
-PYTHONPATH=src python3 -B -m pytest            # 76 passed, 1 skipped (network JSON contract)
+PYTHONPATH=src python3 -B -m pytest            # 83 passed, 1 skipped (live network tests run with -m live)
 PYTHONPATH=src python3 -B -m pytest -m live    # live smoke against appid 413150, capped at 20
 ```
 

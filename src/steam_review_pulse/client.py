@@ -3,9 +3,16 @@
 Two transports, chosen automatically (``source="auto"``):
 
 ``json``
-    The documented public endpoint
-    ``https://store.steampowered.com/appreviews/<appid>?json=1`` — cursor paginated,
-    no API key, returns ``author.playtime_forever`` and full vote fields.
+    Steam's Web API service
+    ``https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/`` — keyless,
+    cursor paginated, 100 reviews per page. It replaced the deprecated
+    ``store.steampowered.com/appreviews/<appid>?json=1`` endpoint (switched off
+    2026-10-22), which now redirects to the store home page.
+
+    Parameter names changed with the service: ``appid`` (singular), ``filter=1``,
+    ``purchase_type=1``, and languages as ``languages[0]=all``. The old
+    ``language=all`` string is accepted but **silently ignored** (English-only,
+    last 30 days), so it must never be used.
 
 ``html``
     Fallback against the app-hub fragment endpoint
@@ -36,7 +43,7 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from typing import Callable, Dict, List, Optional
 
-JSON_ENDPOINT = "https://store.steampowered.com/appreviews/{appid}"
+API_ENDPOINT = "https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/"
 COMMUNITY_ENDPOINT = "https://steamcommunity.com/app/{appid}/homecontent/"
 USER_AGENT = (
     "steam-review-pulse/1.0 (+https://github.com/Darknesshasfallen/steam-review-pulse)"
@@ -122,9 +129,11 @@ class _Http:
         self._last = 0.0
         self.retries_used = 0
 
-    def get(self, url: str, params: Optional[dict] = None) -> tuple[int, str]:
+    def get(self, url: str, params=None) -> tuple[int, str]:
+        # ``params`` is a list of pairs for the reviews service: it preserves the
+        # ``languages[0]`` brackets and encodes the cursor's +/= characters.
         if params:
-            url = url + ("&" if "?" in url else "?") + urllib.parse.urlencode(params)
+            url = url + ("&" if "?" in url else "?") + urllib.parse.urlencode(params, safe='[]')
         attempt = 0
         while True:
             wait = self.min_interval - (self.clock() - self._last)
@@ -196,7 +205,8 @@ class ReviewsClient:
         appid,
         *,
         language: str = "all",
-        filter_: str = "recent",
+        filter_: int = 1,
+        purchase_type: int = 1,
         source: str = "auto",
         timeout: float = 20.0,
         retries: int = 3,
@@ -208,6 +218,8 @@ class ReviewsClient:
         self.app_id = validate_appid(appid)
         self.language = language
         self.filter = filter_
+        self.filter_code = int(filter_) if str(filter_).isdigit() else 1
+        self.purchase_type = int(purchase_type)
         if source not in ("auto", "json", "html"):
             raise ValueError("source must be one of auto/json/html")
         self.source = source
@@ -239,43 +251,61 @@ class ReviewsClient:
         return res
 
     # ------------------------------------------------------------------ json
+    def _query_params(self, want: int, cursor: str) -> list:
+        """Parameters for IUserReviewsService/GetAppReviews/v1.
+
+        Returned as a list of pairs so ``languages[0]`` keeps its brackets and the
+        cursor keeps its ``+``/``/``/``=`` characters (plain urlencode would turn ``+``
+        into a space and shift every page).
+        """
+        params = [
+            ("appid", self.app_id),
+            ("num_per_page", str(want)),
+            ("filter", str(self.filter_code)),
+            ("purchase_type", str(self.purchase_type)),
+            ("cursor", cursor),
+        ]
+        if self.language == "all":
+            params.append(("languages[0]", "all"))
+        else:
+            for i, lang in enumerate([x.strip() for x in self.language.split(",") if x.strip()]):
+                params.append(("languages[%d]" % i, lang))
+        return params
+
     def _fetch_json(self, limit: int) -> FetchResult:
         cursor = "*"
         out = FetchResult(app_id=self.app_id, source="json")
         seen = set()
         while len(out.reviews) < limit and out.pages < 500:
             want = min(100, limit - len(out.reviews))
-            params = {
-                "json": 1,
-                "filter": self.filter,
-                "language": self.language,
-                "review_type": "all",
-                "purchase_type": "all",
-                "num_per_page": want,
-                "cursor": cursor,
-            }
-            status, text = self.http.get(JSON_ENDPOINT.format(appid=self.app_id), params)
+            params = self._query_params(want, cursor)
+            status, text = self.http.get(API_ENDPOINT, params)
+            if status in (401, 403):
+                raise SteamError("IUserReviewsService answered HTTP %s" % status)
             if status != 200:
-                raise SteamError("json endpoint answered HTTP %s" % status)
+                raise SteamError("IUserReviewsService answered HTTP %s" % status)
             if not text.lstrip().startswith("{"):
-                # 302 -> store home arrives here as a 200 HTML page with redirect semantics
-                raise EndpointBlocked("non-JSON body (HTML) from apreviews endpoint")
+                raise EndpointBlocked("non-JSON body from IUserReviewsService")
             try:
                 payload = json.loads(text)
             except json.JSONDecodeError as exc:
                 raise EndpointBlocked("unparsable JSON body: %s" % exc) from exc
-            if int(payload.get("success", 0)) != 1:
-                raise SteamError(
-                    "Steam returned success=%r for app %s" % (payload.get("success"), self.app_id)
-                )
+            body = payload.get("response")
+            if not isinstance(body, dict):
+                raise SteamError("unexpected payload shape for app %s" % self.app_id)
+            if not body:
+                # an empty response means the appid/params produced no cursor at all
+                if out.pages == 0:
+                    raise SteamError("empty response for app %s (check the app id)" % self.app_id)
+                break
             out.pages += 1
-            out.summary = payload.get("query_summary") or out.summary
-            reviews = payload.get("reviews") or []
-            new = [r for r in reviews if r.get("recommendationid") not in seen]
+            out.summary = body.get("query_summary") or out.summary
+            reviews = body.get("reviews") or []
+            new = [r for r in reviews if str(r.get("recommendationid")) not in seen]
             for r in new:
-                seen.add(r.get("recommendationid"))
+                seen.add(str(r.get("recommendationid")))
                 out.reviews.append(_normalise_json_review(r))
-            next_cursor = payload.get("cursor")
+            next_cursor = body.get("cursor")
             if not reviews or not next_cursor or next_cursor == cursor:
                 break
             cursor = next_cursor
@@ -353,7 +383,8 @@ def _normalise_json_review(raw: dict) -> dict:
     return {
         "recommendationid": str(raw.get("recommendationid")),
         "app_id": None,  # filled by the caller
-        "timestamp": int(raw.get("timestamp") or 0),
+        # the service field is ``timestamp_created``; the deprecated endpoint used ``timestamp``
+        "timestamp": int(raw.get("timestamp_created") or raw.get("timestamp") or 0),
         "timestamp_updated": int(raw.get("timestamp_updated") or 0),
         "voted_up": bool(raw.get("voted_up")),
         "votes_up": int(raw.get("votes_up") or 0),
@@ -366,9 +397,12 @@ def _normalise_json_review(raw: dict) -> dict:
         "playtime_forever": int(author.get("playtime_forever") or 0),  # minutes
         "playtime_at_review": int(author.get("playtime_at_review") or 0),
         "num_reviews": int(author.get("num_reviews") or 0),
+        "playtime_last_two_weeks": int(author.get("playtime_last_two_weeks") or 0),
         "steam_purchase": bool(raw.get("steam_purchase")),
         "received_for_free": bool(raw.get("received_for_free")),
+        "refunded": bool(raw.get("refunded")),
         "written_during_early_access": bool(raw.get("written_during_early_access")),
+        "primarily_steam_deck": bool(raw.get("primarily_steam_deck")),
         "via": "json",
     }
 

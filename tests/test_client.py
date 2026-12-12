@@ -1,4 +1,4 @@
-"""Transport tests: pagination, retry/backoff, invalid input, HTML fallback."""
+"""Transport tests: pagination against IUserReviewsService, retry/backoff, HTML fallback."""
 
 import gzip
 import json
@@ -10,24 +10,36 @@ from conftest import FIXTURES
 from steam_review_pulse import client as C
 
 
-def make_review(rid: int, voted_up: bool = True, ts: int = 1_700_000_000, minutes: int = 120):
+def make_review(rid: int, voted_up: bool = True, ts: int = 1_700_000_000, minutes: int = 120,
+                wvs: float = 0.55, refunded: bool = False):
+    """A review in the shape IUserReviewsService/GetAppReviews/v1 actually returns."""
     return {
         "recommendationid": str(rid),
         "author": {"steamid": "7656119%010d" % rid, "playtime_forever": minutes,
-                   "playtime_at_review": minutes, "num_reviews": 4},
-        "timestamp": ts,
+                   "playtime_at_review": minutes, "playtime_last_two_weeks": 0,
+                   "num_reviews": 4, "last_played": ts},
+        "timestamp_created": ts,
         "timestamp_updated": ts,
         "voted_up": voted_up,
         "votes_up": 3,
         "votes_funny": 1,
-        "weighted_vote_score": "0.55",
+        "weighted_vote_score": wvs,          # a number, not a "0.55" string
         "comment_count": 0,
         "language": "english",
         "review": "good game %d" % rid,
+        "refunded": refunded,
         "steam_purchase": True,
         "received_for_free": False,
         "written_during_early_access": False,
+        "primarily_steam_deck": False,
     }
+
+
+def page(reviews, cursor="", summary=None):
+    body = {"reviews": reviews, "cursor": cursor}
+    if summary is not None:
+        body["query_summary"] = summary
+    return (200, json.dumps({"response": body}))
 
 
 # ------------------------------------------------------------------ validation
@@ -55,24 +67,49 @@ class FakeHttp:
         self.retries_used = 0
 
     def get(self, url, params=None):
-        self.calls.append((url, dict(params or {})))
+        self.calls.append((url, list(params or [])))
         return self.pages.pop(0)
 
 
-def test_cursor_pagination_walks_pages_and_stops_on_empty(monkeypatch):
-    page1 = (200, json.dumps({
-        "success": 1,
-        "query_summary": {"num_reviews": 4, "review_score_desc": "Very Positive"},
-        "reviews": [make_review(1), make_review(2, voted_up=False)],
-        "cursor": "AoIIP0IxNT2=",
-    }))
-    page2 = (200, json.dumps({
-        "success": 1,
-        "reviews": [make_review(3), make_review(4)],
-        "cursor": "AoIIP0IxNT3=",
-    }))
-    page3 = (200, json.dumps({"success": 1, "reviews": [], "cursor": "AoIIP0IxNT4="}))
-    fake = FakeHttp([page1, page2, page3])
+def _pairs(call_params):
+    return dict(call_params)
+
+
+def test_endpoint_is_the_web_api_service():
+    assert C.API_ENDPOINT == "https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/"
+
+
+def test_query_params_use_the_service_schema():
+    """language=all is silently ignored by the service; languages[0]=all is required."""
+    cli = C.ReviewsClient("730", min_interval=0.0, sleep=lambda _s: None)
+    params = _pairs(cli._query_params(100, "*"))
+    assert params["appid"] == "730"
+    assert params["num_per_page"] == "100"
+    assert params["filter"] == "1"
+    assert params["purchase_type"] == "1"
+    assert params["cursor"] == "*"
+    assert params["languages[0]"] == "all"
+    assert "language" not in params          # the deprecated string param must be gone
+    # brackets survive URL-encoding so the service parses the array form
+    import urllib.parse
+    encoded = urllib.parse.urlencode(cli._query_params(100, "*"), safe="[]")
+    assert "languages[0]=all" in encoded
+
+
+def test_query_params_accept_explicit_language_list():
+    cli = C.ReviewsClient("730", language="english,german", min_interval=0.0, sleep=lambda _s: None)
+    params = _pairs(cli._query_params(10, "*"))
+    assert params["languages[0]"] == "english"
+    assert params["languages[1]"] == "german"
+
+
+def test_cursor_pagination_walks_pages_and_stops_on_empty():
+    fake = FakeHttp([
+        page([make_review(1), make_review(2, voted_up=False)], "AoIIP0IxNT2=",
+             summary={"num_reviews": 4, "review_score_desc": "Very Positive"}),
+        page([make_review(3), make_review(4)], "AoIIP0IxNT3="),
+        page([], "AoIIP0IxNT4="),
+    ])
     cli = C.ReviewsClient("730", source="json", min_interval=0.0, sleep=lambda _s: None)
     cli.http = fake
     res = cli.fetch(limit=10)
@@ -81,18 +118,19 @@ def test_cursor_pagination_walks_pages_and_stops_on_empty(monkeypatch):
     assert res.pages == 3
     assert [r["recommendationid"] for r in res.reviews] == ["1", "2", "3", "4"]
     assert res.reviews[1]["voted_up"] is False
-    # first request uses cursor '*', later ones follow the returned cursor
-    assert fake.calls[0][1]["cursor"] == "*"
-    assert fake.calls[1][1]["cursor"] == "AoIIP0IxNT2="
-    assert fake.calls[2][1]["cursor"] == "AoIIP0IxNT3="
-    # page size shrinks to the remaining budget
-    assert [c[1]["num_per_page"] for c in fake.calls] == [10, 8, 6]
+    assert res.summary["review_score_desc"] == "Very Positive"
+    first = _pairs(fake.calls[0][1])
+    second = _pairs(fake.calls[1][1])
+    third = _pairs(fake.calls[2][1])
+    assert first["cursor"] == "*"
+    assert second["cursor"] == "AoIIP0IxNT2="
+    assert third["cursor"] == "AoIIP0IxNT3="
+    assert [p["num_per_page"] for p in (first, second, third)] == ["10", "8", "6"]
 
 
-def test_pagination_honours_limit_without_extra_page(monkeypatch):
-    page = (200, json.dumps({"success": 1, "reviews": [make_review(i) for i in range(1, 6)],
-                             "cursor": "x"}))
-    fake = FakeHttp([page, page, page])
+def test_pagination_honours_limit_without_extra_page():
+    p = page([make_review(i) for i in range(1, 6)], "x")
+    fake = FakeHttp([p, p, p])
     cli = C.ReviewsClient("730", source="json", min_interval=0.0, sleep=lambda _s: None)
     cli.http = fake
     res = cli.fetch(limit=3)
@@ -100,12 +138,32 @@ def test_pagination_honours_limit_without_extra_page(monkeypatch):
     assert res.pages == 1
 
 
-def test_success_zero_is_an_error():
-    fake = FakeHttp([(200, json.dumps({"success": 0, "reviews": []}))])
+def test_empty_response_on_first_page_is_an_error():
+    fake = FakeHttp([(200, json.dumps({"response": {}}))])
     cli = C.ReviewsClient("999999999", source="json", min_interval=0.0, sleep=lambda _s: None)
     cli.http = fake
-    with pytest.raises(C.SteamError, match="success=0"):
+    with pytest.raises(C.SteamError, match="empty response"):
         cli.fetch(limit=10)
+
+
+def test_duplicate_reviews_across_pages_are_dropped():
+    dup = make_review(1)
+    fake = FakeHttp([page([dup, make_review(2)], "c1"), page([dup], ""), ])
+    cli = C.ReviewsClient("730", source="json", min_interval=0.0, sleep=lambda _s: None)
+    cli.http = fake
+    res = cli.fetch(limit=10)
+    assert [r["recommendationid"] for r in res.reviews] == ["1", "2"]
+
+
+def test_new_schema_fields_are_normalised():
+    raw = dict(make_review(1, wvs=0.8125, refunded=True), )
+    raw.pop("timestamp") if "timestamp" in raw else None
+    normalised = C._normalise_json_review(raw)
+    assert normalised["timestamp"] == 1_700_000_000      # from timestamp_created
+    assert normalised["weighted_vote_score"] == 0.8125   # float, not string
+    assert normalised["refunded"] is True
+    assert normalised["playtime_forever"] == 120
+    assert "num_games_owned" not in normalised           # field no longer returned
 
 
 # ------------------------------------------------------------------ retry/backoff
@@ -127,14 +185,14 @@ class FakeResponse:
 
 def test_retries_on_429_then_succeeds(monkeypatch):
     calls = {"n": 0}
-    payload = json.dumps({"success": 1, "reviews": [make_review(1)], "cursor": ""}).encode()
+    payload = json.dumps({"response": {"reviews": [make_review(1)], "cursor": ""}}).encode()
 
     def fake_urlopen(req, timeout=None):
         calls["n"] += 1
         if calls["n"] <= 2:
             raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests",
                                          {"Retry-After": "0"}, None)
-        return FakeResponse(payload, encoding="gzip" if False else None)
+        return FakeResponse(payload)
 
     monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
     slept = []
@@ -159,7 +217,7 @@ def test_retry_budget_exhausted_raises_steam_error(monkeypatch):
 
 
 def test_gzip_body_is_decoded(monkeypatch):
-    payload = json.dumps({"success": 1, "reviews": [make_review(7)], "cursor": ""}).encode()
+    payload = json.dumps({"response": {"reviews": [make_review(7)], "cursor": ""}}).encode()
 
     def fake_urlopen(req, timeout=None):
         return FakeResponse(gzip.compress(payload), encoding="gzip")
@@ -175,8 +233,8 @@ def test_html_fallback_parses_real_steam_fragment(monkeypatch):
 
     def fake_get(self, url, params=None):
         self.retries_used = 0
-        if "/appreviews/" in url:
-            # Valve's datacenter behaviour: 200 with the store home page instead of JSON
+        if "IUserReviewsService" in url:
+            # simulate a service that answers HTML instead of JSON
             return 200, "<!DOCTYPE html><html><title>Welcome to Steam</title></html>"
         return 200, fragment
 
@@ -193,22 +251,21 @@ def test_html_fallback_parses_real_steam_fragment(monkeypatch):
     assert isinstance(first["voted_up"], bool)
     assert first["playtime_forever"] >= 0
     assert first["review"]
-    # the fixture is a real Steam page: it must contain both thumbs up and thumbs down
     ups = sum(1 for r in res.reviews if r["voted_up"])
     assert 0 < ups < len(res.reviews) + 1
 
 
-def test_html_only_mode_does_not_touch_json(monkeypatch):
+def test_html_only_mode_does_not_touch_the_api(monkeypatch):
     hit = []
 
     def fake_get(self, url, params=None):
         hit.append(url)
-        raise AssertionError("json endpoint must not be called in source=html")
+        return 200, "<html><body>no cards</body></html>"
 
     monkeypatch.setattr(C._Http, "get", fake_get)
-    with pytest.raises(AssertionError):
+    with pytest.raises(C.SteamError):
         C.ReviewsClient("413150", source="html", sleep=lambda _s: None).fetch(limit=1)
-    assert all("/appreviews/" not in u for u in hit)
+    assert all("IUserReviewsService" not in u for u in hit)
 
 
 # ------------------------------------------------------------------ date parsing

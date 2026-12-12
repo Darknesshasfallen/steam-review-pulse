@@ -13,7 +13,7 @@
     "maxReviews": {
       "title": "Max reviews",
       "type": "integer",
-      "description": "Upper bound on reviews fetched and charged (each review is one review-fetched event).",
+      "description": "Stop after this many reviews (100 per page via cursor pagination).",
       "default": 500,
       "minimum": 1,
       "maximum": 5000
@@ -29,7 +29,7 @@
     "language": {
       "title": "Review language",
       "type": "string",
-      "description": "Language filter passed to Steam. 'all' includes every language.",
+      "description": "Steam language filter. 'all' sends languages[0]=all (the real all-languages feed). Comma-separate several, e.g. 'english,german'.",
       "editor": "select",
       "default": "all",
       "enum": [
@@ -62,7 +62,7 @@
     "source": {
       "title": "Data source",
       "type": "string",
-      "description": "auto tries Steam's JSON review API first and falls back to the Steam Community HTML fragment. Force a source only for debugging.",
+      "description": "auto = Web API service first, HTML fallback only if it fails; json = service only; html = community page only.",
       "editor": "select",
       "default": "auto",
       "enum": [
@@ -101,7 +101,7 @@
     "proxyConfiguration": {
       "title": "Proxy configuration",
       "type": "object",
-      "description": "Recommended when the JSON review API is blocked from datacenter IPs. A residential proxy restores multi-page cursor pagination.",
+      "description": "Not needed. Steam's IUserReviewsService is keyless and reachable from datacenter IPs, so the Actor runs with zero proxy cost. Enable only if the service ever blocks the platform's egress addresses.",
       "editor": "proxy",
       "default": {
         "useApifyProxy": false

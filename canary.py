@@ -33,7 +33,7 @@ from steam_review_pulse.client import (  # noqa: E402
     _parse_html_cards,
     _Http,
     COMMUNITY_ENDPOINT,
-    JSON_ENDPOINT,
+    API_ENDPOINT,
 )
 
 REQUIRED_JSON_FIELDS = {
