@@ -3,13 +3,10 @@
   "name": "steam-review-pulse",
   "title": "Steam Review Pulse \u2014 review bombs, playtime sentiment",
   "description": "Steam review intelligence: review-bomb z-scores, playtime-weighted sentiment, daily/weekly score series. MCP-ready, pay per review.",
-  "version": "0.3",
+  "version": "0.7",
   "buildTag": "latest",
-  "meta": {
-    "templateId": "python-start"
-  },
   "dockerfile": "../Dockerfile",
-  "input": "./input_schema.json",
+  "input": "input_schema.json",
   "storages": {
     "dataset": {
       "actorSpecification": 1,

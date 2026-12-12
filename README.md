@@ -253,6 +253,13 @@ MIT.
 - `apify push` validates the `.actor/actor.json` **title** as if it were the Actor name: keep
   `title` at 63 characters or fewer or the push fails with "Actor name must be at most 63
   characters long" before anything uploads.
+- Publish requires a **public Apify profile**: `PUT /v2/acts/<id>` with `isPublic: true`
+  answers `username-required` ("Actor owner needs to have a public profile") until the
+  account profile is made public in the console.
+- Schedules: creating a `RUN_ACTOR` schedule action validates `runInput` against a narrower
+  schema and rejects the Actor's own fields (`runInput.appId is not allowed by the schema`).
+  Create an **Actor Task** with the input instead (`POST /v2/actor-tasks`), then schedule
+  `{"type": "RUN_ACTOR_TASK", "actorTaskId": "..."}` — that path validates normally.
 - The Actor runtime starts the container with **no CLI arguments**: `actor_main` detects
   `APIFY_IS_AT_HOME`/`ACTOR_RUN_ID`, reads run input, pushes to the dataset and charges PPE.
 - Pin `apify~=4.3` in `requirements.txt`: `apify~=2.5` resolves to a crawlee/pydantic pair
