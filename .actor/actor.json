@@ -3,7 +3,7 @@
   "name": "steam-review-pulse",
   "title": "Steam Review Pulse \u2014 review bombs, playtime sentiment",
   "description": "Steam review intelligence: review-bomb z-scores, playtime-weighted sentiment, daily/weekly score series. MCP-ready, pay per review.",
-  "version": "0.8",
+  "version": "0.9",
   "buildTag": "latest",
   "dockerfile": "../Dockerfile",
   "input": "input_schema.json",
@@ -64,6 +64,136 @@
                   "label": "Weighted ratio",
                   "format": "number",
                   "field": "playtime_weighted_pos_ratio"
+                }
+              ]
+            }
+          }
+        },
+        "reviews": {
+          "title": "Reviews",
+          "transformation": {
+            "fields": [
+              "type",
+              "recommendationid",
+              "app_id",
+              "timestamp",
+              "voted_up",
+              "playtime_forever",
+              "review",
+              "language"
+            ]
+          },
+          "display": {
+            "component": "table",
+            "properties": {
+              "columns": [
+                {
+                  "label": "type",
+                  "format": "text",
+                  "field": "type"
+                },
+                {
+                  "label": "recommendationid",
+                  "format": "text",
+                  "field": "recommendationid"
+                },
+                {
+                  "label": "app_id",
+                  "format": "text",
+                  "field": "app_id"
+                },
+                {
+                  "label": "timestamp",
+                  "format": "text",
+                  "field": "timestamp"
+                },
+                {
+                  "label": "voted_up",
+                  "format": "text",
+                  "field": "voted_up"
+                },
+                {
+                  "label": "playtime_forever",
+                  "format": "text",
+                  "field": "playtime_forever"
+                },
+                {
+                  "label": "review",
+                  "format": "text",
+                  "field": "review"
+                },
+                {
+                  "label": "language",
+                  "format": "text",
+                  "field": "language"
+                }
+              ]
+            }
+          }
+        },
+        "snapshot": {
+          "title": "Score snapshot",
+          "transformation": {
+            "fields": [
+              "type",
+              "app_id",
+              "source",
+              "reviews_analyzed",
+              "overall_pos_ratio",
+              "playtime_weighted_pos_ratio",
+              "review_bomb_flags",
+              "volume_spike_flags",
+              "history"
+            ]
+          },
+          "display": {
+            "component": "table",
+            "properties": {
+              "columns": [
+                {
+                  "label": "type",
+                  "format": "text",
+                  "field": "type"
+                },
+                {
+                  "label": "app_id",
+                  "format": "text",
+                  "field": "app_id"
+                },
+                {
+                  "label": "source",
+                  "format": "text",
+                  "field": "source"
+                },
+                {
+                  "label": "reviews_analyzed",
+                  "format": "text",
+                  "field": "reviews_analyzed"
+                },
+                {
+                  "label": "overall_pos_ratio",
+                  "format": "text",
+                  "field": "overall_pos_ratio"
+                },
+                {
+                  "label": "playtime_weighted_pos_ratio",
+                  "format": "text",
+                  "field": "playtime_weighted_pos_ratio"
+                },
+                {
+                  "label": "review_bomb_flags",
+                  "format": "text",
+                  "field": "review_bomb_flags"
+                },
+                {
+                  "label": "volume_spike_flags",
+                  "format": "text",
+                  "field": "volume_spike_flags"
+                },
+                {
+                  "label": "history",
+                  "format": "text",
+                  "field": "history"
                 }
               ]
             }
