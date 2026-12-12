@@ -40,13 +40,35 @@ Two transports, tried in order (`source: "auto"`):
 | `json` | `store.steampowered.com/appreviews/<appid>?json=1` | Documented feed, cursor pagination, full `author.playtime_forever`. Preferred. |
 | `html` | `steamcommunity.com/app/<appid>/homecontent/?...appHubSubSection=10` | Fallback. Parses thumbs, `N hrs on record`, posted date, review text. |
 
-**Known network reality (verified 2026-12-12):** from datacenter IP ranges Valve answers the
-JSON endpoint with `HTTP 302 -> https://store.steampowered.com/` (empty body) for every app
-id, with or without browser headers, cookies or HTTP/2, while the store page itself returns
-200. The Actor therefore falls back to the Community HTML fragment, which from an anonymous
-IP serves only the **newest page of reviews** — offset parameters are ignored. When the JSON
-feed is reachable (residential/office egress, or a proxy) the Actor uses it and paginates
-normally.
+**Known network reality (verified 2026-12-12):** `appreviews?json=1` answers
+`HTTP 302 -> https://store.steampowered.com/` with an empty body for every app id, from a
+plain datacenter IP **and from an Apify residential proxy inside a real Actor run**, with or
+without browser headers, cookies (`birthtime`, `wants_mature_content`, `steamCountry`),
+HTTP/2, `filter`/`cursor`/`num_per_page` variants. The store page itself returns 200. The
+Community HTML fallback then serves the **newest page (~10 reviews)**; GET *and* POST with
+`userreviewsoffset`/`p` both return that same page, so pagination is not available to an
+anonymous client.
+
+Practical consequence: on this endpoint a single run cannot see history. That is why the
+Actor keeps a **rolling daily ledger** (below) — scheduled runs build the time-series and the
+review-bomb baseline themselves. If Valve re-opens the JSON feed to your egress, `source`
+flips to `json` automatically and pagination works with no code change.
+
+## Rolling history (why repeated runs get better)
+
+Each run merges its day's up/down counts into a named key-value store
+(`historyStoreName`, default `steam-review-pulse-history`), then re-derives the daily series
+and the bomb/volume flags from the whole ledger:
+
+```json
+"history": { "days": 1, "runs": 2, "store": "steam-review-pulse-history", "key": "state_413150" }
+```
+
+- Merging takes the **larger** count per day, so overlapping "newest page" runs never
+  double-count and a re-run is idempotent.
+- The ledger is trimmed to 400 days and is a few KB even for a daily schedule.
+- Run it on a schedule (Apify scheduler, hourly or daily) and the analysis becomes real
+  within days instead of staying a 10-row snapshot.
 
 **If you need history behind a datacenter IP, enable the Apify proxy** (`useApifyProxy: true`
 in `proxyConfiguration`, residential recommended). Every run reports which source it used and,
@@ -181,7 +203,7 @@ Outside Apify every charge is a local ledger entry reported in `run.json` / the 
 
 ```bash
 source .venv/bin/activate
-PYTHONPATH=src python3 -B -m pytest            # 65 passed, 1 skipped (network JSON contract)
+PYTHONPATH=src python3 -B -m pytest            # 76 passed, 1 skipped (network JSON contract)
 PYTHONPATH=src python3 -B -m pytest -m live    # live smoke against appid 413150, capped at 20
 ```
 
@@ -190,7 +212,10 @@ on 429/5xx (with a retry budget), gzip decoding, HTML fallback against a capture
 fragment, review-bomb math (positive case, flat-series negative control, shuffled-outcome
 negative control, min-volume guard, short-series guard), playtime weighting (hand-computed
 expectation, 15-minute floor, bucket boundaries), PPE (local no-op, charge path, contained
-failure), MCP handshake/list/call/error paths, Actor output contract, canary verdict mapping.
+failure, hard charge cap), MCP handshake/list/call/error paths, Actor output contract,
+Apify runtime start (no-arg container start reads run input; outside Apify it still errors),
+history ledger (idempotent merge, window trimming, untrusted-JSON sanitising), canary verdict
+mapping.
 
 ## Canary
 
@@ -210,6 +235,7 @@ and latency, so drift is diagnosable without re-running the probe.
 src/steam_review_pulse/
   client.py                JSON + HTML transports, pagination, retry/backoff, proxy
   analyzer.py              series, playtime weighting, review-bomb z-scores
+  history.py               rolling daily ledger (merge, trim, series rebuild)
   ppe.py                   pay-per-event hooks (no-op off Apify)
   actor_main.py            Actor entrypoint + CLI
   mcp_server.py            stdio MCP server
@@ -221,3 +247,14 @@ Dockerfile                 apify/actor-python:3.12
 ## Licence
 
 MIT.
+
+## Deployment notes
+
+- `apify push` validates the `.actor/actor.json` **title** as if it were the Actor name: keep
+  `title` at 63 characters or fewer or the push fails with "Actor name must be at most 63
+  characters long" before anything uploads.
+- The Actor runtime starts the container with **no CLI arguments**: `actor_main` detects
+  `APIFY_IS_AT_HOME`/`ACTOR_RUN_ID`, reads run input, pushes to the dataset and charges PPE.
+- Pin `apify~=4.3` in `requirements.txt`: `apify~=2.5` resolves to a crawlee/pydantic pair
+  that crashes on import inside the `apify/actor-python:3.12` image
+  (`TypeError: cannot specify both default and default_factory`).

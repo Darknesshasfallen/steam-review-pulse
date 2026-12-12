@@ -1,9 +1,9 @@
 {
   "actorSpecification": 1,
   "name": "steam-review-pulse",
-  "title": "Steam Review Pulse — review-bomb detection, playtime-weighted sentiment, score time-series",
-  "description": "Steam review intelligence for games: rolling positive-ratio z-scores that flag review bombs, sentiment weighted by reviewer playtime (with <2h / 2-20h / 20-100h / 100h+ buckets), and daily/weekly score time-series. Pay per review, MCP-ready.",
-  "version": "0.1",
+  "title": "Steam Review Pulse \u2014 review bombs, playtime sentiment",
+  "description": "Steam review intelligence: review-bomb z-scores, playtime-weighted sentiment, daily/weekly score series. MCP-ready, pay per review.",
+  "version": "0.3",
   "buildTag": "latest",
   "meta": {
     "templateId": "python-start"
@@ -18,19 +18,56 @@
         "overview": {
           "title": "Reviews & score snapshot",
           "transformation": {
-            "fields": ["type", "recommendationid", "app_id", "timestamp", "voted_up", "playtime_forever", "overall_pos_ratio", "playtime_weighted_pos_ratio"]
+            "fields": [
+              "type",
+              "recommendationid",
+              "app_id",
+              "timestamp",
+              "voted_up",
+              "playtime_forever",
+              "overall_pos_ratio",
+              "playtime_weighted_pos_ratio"
+            ]
           },
           "display": {
             "component": "table",
             "properties": {
               "columns": [
-                {"label": "Type", "format": "text", "field": "type"},
-                {"label": "Review ID", "format": "text", "field": "recommendationid"},
-                {"label": "App", "format": "text", "field": "app_id"},
-                {"label": "Voted up", "format": "boolean", "field": "voted_up"},
-                {"label": "Playtime (min)", "format": "number", "field": "playtime_forever"},
-                {"label": "Overall ratio", "format": "number", "field": "overall_pos_ratio"},
-                {"label": "Weighted ratio", "format": "number", "field": "playtime_weighted_pos_ratio"}
+                {
+                  "label": "Type",
+                  "format": "text",
+                  "field": "type"
+                },
+                {
+                  "label": "Review ID",
+                  "format": "text",
+                  "field": "recommendationid"
+                },
+                {
+                  "label": "App",
+                  "format": "text",
+                  "field": "app_id"
+                },
+                {
+                  "label": "Voted up",
+                  "format": "boolean",
+                  "field": "voted_up"
+                },
+                {
+                  "label": "Playtime (min)",
+                  "format": "number",
+                  "field": "playtime_forever"
+                },
+                {
+                  "label": "Overall ratio",
+                  "format": "number",
+                  "field": "overall_pos_ratio"
+                },
+                {
+                  "label": "Weighted ratio",
+                  "format": "number",
+                  "field": "playtime_weighted_pos_ratio"
+                }
               ]
             }
           }

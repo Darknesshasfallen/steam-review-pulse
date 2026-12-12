@@ -114,6 +114,13 @@
       "default": 1.0,
       "minimum": 0.0,
       "maximum": 100
+    },
+    "historyStoreName": {
+      "title": "History store name",
+      "type": "string",
+      "description": "Named key-value store where daily up/down counts accumulate across runs, so review-bomb detection and the time-series improve the more often the Actor runs on a schedule. Leave empty for the default.",
+      "default": "steam-review-pulse-history",
+      "editor": "textfield"
     }
   },
   "required": [

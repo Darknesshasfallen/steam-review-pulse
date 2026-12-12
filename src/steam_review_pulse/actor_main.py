@@ -20,7 +20,8 @@ import sys
 from typing import Optional
 
 from . import __version__
-from .analyzer import analyze
+from .analyzer import analyze, detect_spikes
+from . import history as hist
 from .client import ReviewsClient, SteamError, validate_appid
 from .ppe import Meter
 
@@ -77,7 +78,7 @@ def build_result(
 
 
 async def amain(inputs: dict, emit=None, charge=None, client=None,
-                proxy_url: Optional[str] = None) -> dict:
+                proxy_url: Optional[str] = None, snapshot_hook=None) -> dict:
     """Run one analysis. ``emit(item)`` and ``charge(event, n)`` are injected by the caller."""
     meter = Meter()
     cap_usd = float(inputs.get("maxTotalChargeUsd") or 0.0)
@@ -122,6 +123,8 @@ async def amain(inputs: dict, emit=None, charge=None, client=None,
 
     # A degraded HTML run sees only the newest page, so a "score snapshot" claim about
     # bombs or a time-series would be misleading: emit it, but do not bill for it.
+    if snapshot_hook is not None:
+        result["snapshot"] = await snapshot_hook(result["snapshot"])
     degraded = bool(result["snapshot"].get("data_limitations"))
     await _emit(result["snapshot"])
     if not degraded:
@@ -148,8 +151,54 @@ async def actor_main() -> None:  # pragma: no cover - Apify runtime only
         async def emit(item: dict):
             await Actor.push_data(item)
 
-        await amain(cfg, emit=emit, proxy_url=proxy_url)
-        await Actor.set_value("OUTPUT", {"status": "ok", "version": __version__})
+        async def charge(event_name: str, count: int = 1):
+            await Actor.charge(event_name=event_name, count=count)
+
+        Actor.log.info("fetch start: app=%s max_reviews=%s proxy=%s",
+                       cfg.get("appId"), cfg.get("maxReviews"),
+                       "on" if proxy_url else "off")
+        app_id = str(cfg.get("appId"))
+        store_name = str(cfg.get("historyStoreName") or "steam-review-pulse-history")
+        key = "state_%s" % app_id
+        store = await Actor.open_key_value_store(name=store_name)
+
+        async def merge_history(snapshot: dict) -> dict:
+            state = hist.load_state(await store.get_value(key), str(snapshot.get("app_id")))
+            for row in snapshot.get("daily", []):
+                hist.merge_day(state, row)
+            state = hist.finish(state)
+            merged = hist.state_to_daily(state, int(cfg.get("days", 90)))
+            if merged:
+                snapshot["daily"] = merged
+                if len(merged) >= 3:
+                    snapshot["review_bomb_flags"] = detect_spikes(
+                        merged, window=7,
+                        min_volume=int(cfg.get("minSpikeVolume", 20)),
+                        z_threshold=float(cfg.get("zThreshold", 2.5)),
+                    )
+                    snapshot["volume_spike_flags"] = detect_spikes(
+                        merged, window=7,
+                        min_volume=int(cfg.get("minSpikeVolume", 20)),
+                        z_threshold=float(cfg.get("zThreshold", 2.5)),
+                        series_key="total", direction="both",
+                    )
+            snapshot["history"] = {"days": len(merged), "runs": state["runs"],
+                                   "store": store_name, "key": key}
+            await store.set_value(key, state)
+            return snapshot
+
+        result = await amain(cfg, emit=emit, charge=charge, proxy_url=proxy_url,
+                             snapshot_hook=merge_history)
+        snap = result["snapshot"]
+        Actor.log.info("fetch done: source=%s pages=%s reviews=%s notes=%s",
+                       snap.get("source"), snap.get("pages_fetched"),
+                       snap.get("reviews_analyzed"), snap.get("fetch_notes"))
+        await Actor.set_value("OUTPUT", {
+            "status": "ok",
+            "version": __version__,
+            "snapshot": result["snapshot"],
+            "ppe": result["ppe"],
+        })
 
 
 # ----------------------------------------------------------------------- CLI
@@ -172,6 +221,14 @@ def cli(argv: Optional[list] = None) -> int:
         from .mcp_server import serve_stdio
 
         return serve_stdio()
+
+    # On the Apify platform the Actor starts with no CLI arguments: read the run input
+    # instead. Missing this branch means the container dies in argparse before doing work.
+    apify_runtime = bool(os.environ.get("APIFY_IS_AT_HOME") or os.environ.get("ACTOR_RUN_ID"))
+    given_args = sys.argv[1:] if argv is None else list(argv)
+    if apify_runtime and not given_args:
+        asyncio.run(actor_main())
+        return 0
 
     if not args.app_id:
         parser.error("--app-id is required (or set MCP_MODE=1)")
