@@ -1,0 +1,78 @@
+{
+  "title": "Steam Review Pulse input",
+  "type": "object",
+  "schemaVersion": 1,
+  "properties": {
+    "appId": {
+      "title": "Steam app ID",
+      "type": "string",
+      "description": "Numeric Steam app id (e.g. 730 for CS2, 413150 for Stardew Valley) or a store URL such as https://store.steampowered.com/app/730/.",
+      "editor": "textfield",
+      "prefill": "413150"
+    },
+    "maxReviews": {
+      "title": "Max reviews",
+      "type": "integer",
+      "description": "Upper bound on reviews fetched and charged (each review is one review-fetched event).",
+      "default": 500,
+      "minimum": 1,
+      "maximum": 5000
+    },
+    "days": {
+      "title": "Analysis window (days)",
+      "type": "integer",
+      "description": "Only reviews newer than this many days are analysed. Fetching is limited by maxReviews.",
+      "default": 90,
+      "minimum": 1,
+      "maximum": 3650
+    },
+    "language": {
+      "title": "Review language",
+      "type": "string",
+      "description": "Language filter passed to Steam. 'all' includes every language.",
+      "editor": "select",
+      "default": "all",
+      "enum": ["all", "english", "german", "french", "spanish", "russian", "schinese", "japanese", "polish", "portuguese", "brazilian"],
+      "enumTitles": ["All languages", "English", "German", "French", "Spanish", "Russian", "Simplified Chinese", "Japanese", "Polish", "Portuguese", "Brazilian Portuguese"]
+    },
+    "source": {
+      "title": "Data source",
+      "type": "string",
+      "description": "auto tries Steam's JSON review API first and falls back to the Steam Community HTML fragment. Force a source only for debugging.",
+      "editor": "select",
+      "default": "auto",
+      "enum": ["auto", "json", "html"],
+      "enumTitles": ["Auto (JSON, then HTML)", "JSON API only", "HTML only"]
+    },
+    "includeReviewText": {
+      "title": "Include review text",
+      "type": "boolean",
+      "description": "Keep the review body in each dataset record. Disable for a smaller, cheaper dataset.",
+      "default": true
+    },
+    "minSpikeVolume": {
+      "title": "Minimum reviews per day for spike tests",
+      "type": "integer",
+      "description": "Days with fewer reviews are not tested for review-bomb anomalies.",
+      "default": 20,
+      "minimum": 1,
+      "maximum": 1000
+    },
+    "zThreshold": {
+      "title": "Spike z-score threshold",
+      "type": "number",
+      "description": "Robust z-score (median/MAD) beyond which a day is flagged as a positive or negative spike.",
+      "default": 2.5,
+      "minimum": 1.5,
+      "maximum": 10
+    },
+    "proxyConfiguration": {
+      "title": "Proxy configuration",
+      "type": "object",
+      "description": "Recommended when the JSON review API is blocked from datacenter IPs. A residential proxy restores multi-page cursor pagination.",
+      "editor": "proxy",
+      "default": {"useApifyProxy": false}
+    }
+  },
+  "required": ["appId"]
+}

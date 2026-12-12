@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.git/
+.smoke_out/
+tests/
+canary_history.jsonl
