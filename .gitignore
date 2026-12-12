@@ -9,3 +9,7 @@ out/
 .env
 .smoke_out2/
 .canary_history.jsonl
+JUDGE_PACKET*.md
+judge_out*.txt
+.smoke_out*/
+.canary_history.jsonl

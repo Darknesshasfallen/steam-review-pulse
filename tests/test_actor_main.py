@@ -83,6 +83,34 @@ def test_amain_uses_injected_charge_callback():
     assert ("score-snapshot", 1) in calls
 
 
+def test_charge_cap_stops_billing_and_is_counted():
+    async def charge(event, count):
+        raise AssertionError("must not reach the platform once the cap is hit")
+
+    # 0.0008 * 500 reviews = $0.40 and the snapshot is $0.02: a $0.01 ceiling blocks both
+    res = asyncio.run(AM.amain(
+        {"appId": "730", "maxReviews": 500, "days": 90, "maxTotalChargeUsd": 0.01},
+        emit=lambda item: None, charge=charge, client=StubClient(500)))
+    assert res["ppe"]["capped_charges"] == 2
+    assert res["ppe"]["local_only"] == {}
+
+
+def test_degraded_html_run_does_not_bill_the_snapshot():
+    emitted = []
+
+    class Degraded(StubClient):
+        def fetch(self, limit=100):
+            res = super().fetch(limit)
+            res.blocked_json = True
+            res.notes.append("json blocked")
+            return res
+
+    res = asyncio.run(AM.amain({"appId": "730", "maxReviews": 5, "days": 90},
+                               emit=emitted.append, client=Degraded(5)))
+    assert res["snapshot"]["data_limitations"]
+    assert res["ppe"]["local_only"] == {"review-fetched": 5}
+
+
 def test_build_result_rejects_bad_appid():
     from steam_review_pulse.client import InvalidAppId
 

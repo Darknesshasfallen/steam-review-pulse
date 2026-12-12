@@ -64,7 +64,8 @@ when degraded, says so in `data_limitations`.
   "includeReviewText": true,
   "minSpikeVolume": 20,
   "zThreshold": 2.5,
-  "proxyConfiguration": { "useApifyProxy": false }
+  "proxyConfiguration": { "useApifyProxy": false },
+  "maxTotalChargeUsd": 1.0
 }
 ```
 
@@ -165,10 +166,16 @@ published (`MCP_MODE=1` is how the container starts in server mode).
 | event | price | when |
 | --- | --- | --- |
 | `review-fetched` | $0.0008 / review | one charge per review pushed to the dataset |
-| `score-snapshot` | $0.02 / run | one charge per analysis snapshot |
+| `score-snapshot` | $0.02 / run | one charge per analysis snapshot, **only when the run is not degraded** |
 
-A 500-review run costs `500 × $0.0008 + $0.02 = $0.42`. Outside Apify every charge is a local
-ledger entry reported in `run.json` / the run summary.
+A 500-review run costs `500 × $0.0008 + $0.02 = $0.42`. Two guards keep a bad run cheap:
+
+- `maxTotalChargeUsd` (default `1.00`) is a hard ceiling. Once the next charge would cross it,
+  the charge is skipped and the run summary counts it in `capped_charges`.
+- A degraded run (HTML fallback, newest page only) still bills per review but **not** the
+  snapshot fee, because a "score snapshot" from 10 rows would misrepresent the app.
+
+Outside Apify every charge is a local ledger entry reported in `run.json` / the run summary.
 
 ## Tests
 

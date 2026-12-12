@@ -80,6 +80,7 @@ async def amain(inputs: dict, emit=None, charge=None, client=None,
                 proxy_url: Optional[str] = None) -> dict:
     """Run one analysis. ``emit(item)`` and ``charge(event, n)`` are injected by the caller."""
     meter = Meter()
+    cap_usd = float(inputs.get("maxTotalChargeUsd") or 0.0)
     emit = emit or (lambda item: None)
 
     async def _emit(item):
@@ -88,6 +89,10 @@ async def amain(inputs: dict, emit=None, charge=None, client=None,
             await out
 
     async def _charge(event: str, count: int = 1):
+        # hard cap: never bill past the owner's ceiling, even if the run is large
+        if cap_usd > 0 and meter.spent_usd() + meter.price(event, count) > cap_usd:
+            meter.capped += 1
+            return False
         if charge is not None:
             try:
                 await charge(event, count)
@@ -114,8 +119,13 @@ async def amain(inputs: dict, emit=None, charge=None, client=None,
     for review in result["reviews"]:
         await _emit(review)
     await _charge("review-fetched", len(result["reviews"]))
+
+    # A degraded HTML run sees only the newest page, so a "score snapshot" claim about
+    # bombs or a time-series would be misleading: emit it, but do not bill for it.
+    degraded = bool(result["snapshot"].get("data_limitations"))
     await _emit(result["snapshot"])
-    await _charge("score-snapshot", 1)
+    if not degraded:
+        await _charge("score-snapshot", 1)
 
     result["ppe"] = meter.summary()
     return result

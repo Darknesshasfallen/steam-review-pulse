@@ -27,6 +27,7 @@ class Meter:
         self.local: dict[str, int] = {}
         self.charged: dict[str, int] = {}
         self.failures = 0
+        self.capped = 0
         self._actor = None
         self._resolved = False
         self._warned = False
@@ -72,6 +73,17 @@ class Meter:
             self.local[event_name] = self.local.get(event_name, 0) + count
             return False
 
+    # ----------------------------------------------------------------- totals
+    @staticmethod
+    def price(event_name: str, count: int) -> float:
+        return EVENT_PRICES_USD.get(event_name, 0.0) * max(0, count)
+
+    def spent_usd(self) -> float:
+        """Upper bound of what has been (or locally would have been) charged this run."""
+        total = sum(EVENT_PRICES_USD[k] * v for k, v in self.charged.items())
+        total += sum(EVENT_PRICES_USD[k] * v for k, v in self.local.items())
+        return round(total, 8)
+
     # ---------------------------------------------------------------- summary
     def summary(self) -> dict:
         local_cost = round(
@@ -81,6 +93,7 @@ class Meter:
             "charged": dict(self.charged),
             "local_only": dict(self.local),
             "failures": self.failures,
+            "capped_charges": self.capped,
             "estimated_cost_usd": local_cost,
             "prices": dict(EVENT_PRICES_USD),
         }

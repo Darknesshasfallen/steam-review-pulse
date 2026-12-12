@@ -32,8 +32,32 @@
       "description": "Language filter passed to Steam. 'all' includes every language.",
       "editor": "select",
       "default": "all",
-      "enum": ["all", "english", "german", "french", "spanish", "russian", "schinese", "japanese", "polish", "portuguese", "brazilian"],
-      "enumTitles": ["All languages", "English", "German", "French", "Spanish", "Russian", "Simplified Chinese", "Japanese", "Polish", "Portuguese", "Brazilian Portuguese"]
+      "enum": [
+        "all",
+        "english",
+        "german",
+        "french",
+        "spanish",
+        "russian",
+        "schinese",
+        "japanese",
+        "polish",
+        "portuguese",
+        "brazilian"
+      ],
+      "enumTitles": [
+        "All languages",
+        "English",
+        "German",
+        "French",
+        "Spanish",
+        "Russian",
+        "Simplified Chinese",
+        "Japanese",
+        "Polish",
+        "Portuguese",
+        "Brazilian Portuguese"
+      ]
     },
     "source": {
       "title": "Data source",
@@ -41,8 +65,16 @@
       "description": "auto tries Steam's JSON review API first and falls back to the Steam Community HTML fragment. Force a source only for debugging.",
       "editor": "select",
       "default": "auto",
-      "enum": ["auto", "json", "html"],
-      "enumTitles": ["Auto (JSON, then HTML)", "JSON API only", "HTML only"]
+      "enum": [
+        "auto",
+        "json",
+        "html"
+      ],
+      "enumTitles": [
+        "Auto (JSON, then HTML)",
+        "JSON API only",
+        "HTML only"
+      ]
     },
     "includeReviewText": {
       "title": "Include review text",
@@ -71,8 +103,20 @@
       "type": "object",
       "description": "Recommended when the JSON review API is blocked from datacenter IPs. A residential proxy restores multi-page cursor pagination.",
       "editor": "proxy",
-      "default": {"useApifyProxy": false}
+      "default": {
+        "useApifyProxy": false
+      }
+    },
+    "maxTotalChargeUsd": {
+      "title": "Max total charge (USD)",
+      "type": "number",
+      "description": "Hard ceiling for this run's pay-per-event charges. Once reached, further charges are skipped and the run summary counts them as capped_charges.",
+      "default": 1.0,
+      "minimum": 0.0,
+      "maximum": 100
     }
   },
-  "required": ["appId"]
+  "required": [
+    "appId"
+  ]
 }
